@@ -5,6 +5,7 @@ const LEGACY_HERDR_TAB_ID = process.env.HERDR_TAB_ID;
 const LEGACY_HERDR_ENV_ENABLED = process.env.HERDR_ENV === "1";
 const HC_TERMINAL_ID = process.env.HC_TERMINAL_ID;
 let newHerdrTabId: string | null | undefined;
+let herdrAppAvailable: Promise<boolean> | undefined;
 let fallbackTabLabel = defaultTabLabel();
 
 const AUTONAME_MAX_WORDS = 10;
@@ -224,17 +225,46 @@ async function getHerdrTarget(pi: ExtensionAPI): Promise<HerdrTarget | undefined
 	return tabId ? { kind: "app", tabId } : undefined;
 }
 
+function isCommandNotFound(error: unknown): boolean {
+	return (
+		typeof error === "object" &&
+		error !== null &&
+		"code" in error &&
+		(error as { code?: unknown }).code === "ENOENT"
+	);
+}
+
+async function hasHerdrApp(pi: ExtensionAPI): Promise<boolean> {
+	if (!herdrAppAvailable) {
+		herdrAppAvailable = pi
+			.exec("herdr-app", ["--version"], { timeout: 2000 })
+			.then(() => true)
+			.catch((error) => {
+				if (isCommandNotFound(error)) {
+					return false;
+				}
+				throw error;
+			});
+	}
+	return herdrAppAvailable;
+}
+
 async function renameHerdrIfAvailable(pi: ExtensionAPI, label: string): Promise<void> {
 	const target = await getHerdrTarget(pi);
-	if (target) {
-		await renameTab(pi, label, target);
+	if (!target || (target.kind === "app" && !(await hasHerdrApp(pi)))) {
+		return;
 	}
+	await renameTab(pi, label, target);
 }
 
 async function renameTab(pi: ExtensionAPI, label: string, target?: HerdrTarget): Promise<void> {
 	const resolvedTarget = target ?? (await getHerdrTarget(pi));
 	if (!resolvedTarget) {
 		throw new Error("herdr was not detected in this session. Use a herdr tab.");
+	}
+
+	if (resolvedTarget.kind === "app" && !(await hasHerdrApp(pi))) {
+		throw new Error("herdr-app is not available on this machine; remote Herdr tabs cannot be renamed yet.");
 	}
 
 	const normalized = formatSessionName(label);
