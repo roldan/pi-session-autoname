@@ -238,7 +238,7 @@ async function hasHerdrApp(pi: ExtensionAPI): Promise<boolean> {
 	if (!herdrAppAvailable) {
 		herdrAppAvailable = pi
 			.exec("herdr-app", ["--version"], { timeout: 2000 })
-			.then(() => true)
+			.then(({ code }) => code === 0)
 			.catch((error) => {
 				if (isCommandNotFound(error)) {
 					return false;
